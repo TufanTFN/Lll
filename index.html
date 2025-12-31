@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>P2P Master Pro</title>
+    <style>
+        :root { --gold: #f3ba2f; --bg: #0b0e11; --card: #1e2329; --input: #2b3139; --red: #f6465d; --green: #0ecb81; }
+        body { font-family: sans-serif; background: var(--bg); color: #fff; margin: 0; padding: 10px; }
+        .container { width: 95%; max-width: 500px; margin: auto; }
+        .card { background: var(--card); padding: 15px; border-radius: 12px; margin-bottom: 12px; border: 1px solid #333; }
+        input, select, button { width: 100%; padding: 12px; margin: 5px 0; border-radius: 8px; border: 1px solid #444; background: var(--input); color: #fff; box-sizing: border-box; }
+        button { background: var(--gold); color: #000; font-weight: bold; border: none; cursor: pointer; }
+        .hidden { display: none !important; }
+        .tab-bar { display: flex; gap: 5px; margin-bottom: 10px; }
+        .tab-btn { flex: 1; padding: 10px; background: #333; text-align: center; border-radius: 5px; cursor: pointer; font-size: 11px; }
+        .active { background: var(--gold); color: #000; font-weight: bold; }
+        .locked-btn { background: #444 !important; color: #888 !important; cursor: not-allowed !important; position: relative; }
+        .verify-banner { background: var(--green); color: black; padding: 10px; border-radius: 8px; margin-bottom: 10px; text-align: center; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div id="auth-ui" class="container">
+    <div id="login-box" class="card">
+        <h2 style="color:var(--gold)">P2P Login</h2>
+        <input type="email" id="l-email" placeholder="Email">
+        <input type="password" id="l-pass" placeholder="Password">
+        <button onclick="handleAuth('login')">LOGIN</button>
+        <p onclick="toggleAuth(true)" style="text-align:center; cursor:pointer; font-size:12px;">Create an Account</p>
+    </div>
+    <div id="signup-box" class="card hidden">
+        <h2 style="color:var(--gold)">Sign Up</h2>
+        <input type="text" id="s-name" placeholder="Full Name">
+        <input type="email" id="s-email" placeholder="Email">
+        <input type="password" id="s-pass" placeholder="Password">
+        <button onclick="handleAuth('signup')">SIGN UP</button>
+        <p onclick="toggleAuth(false)" style="text-align:center; cursor:pointer; font-size:12px;">Back to Login</p>
+    </div>
+</div>
+
+<div id="merchant-dash" class="container hidden">
+    <div id="verify-notif" class="verify-banner hidden">✅ SUCCESSFULLY VERIFIED</div>
+    <div class="card">
+        <small>LEDGER BALANCE</small>
+        <div id="m-bal" style="font-size:28px; font-weight:bold; color:var(--gold);">0.00</div>
+    </div>
+
+    <div class="tab-bar">
+        <div class="tab-btn active" onclick="tab(0)">MARKET</div>
+        <div class="tab-btn" onclick="tab(1)">ADS</div>
+        <div class="tab-btn" onclick="tab(2)">PROFILE</div>
+    </div>
+
+    <div id="tab0"> <div id="market-list"></div>
+    </div>
+
+    <div id="tab1" class="hidden"> <div class="card">
+            <h3>Publish Sell Ad</h3>
+            <input type="number" id="ad-price" placeholder="Rate">
+            <button id="pub-btn" onclick="api('postAd', {price: document.getElementById('ad-price').value})">PUBLISH AD</button>
+        </div>
+    </div>
+
+    <div id="tab2" class="hidden"> <div class="card">
+            <h3>KYC Submission</h3>
+            <input id="k-type" placeholder="ID Type (e.g. National ID)">
+            <input id="k-num" placeholder="ID Number">
+            <input type="file" id="k-file" accept="image/*">
+            <button onclick="submitKYC()">SUBMIT DOCUMENTS</button>
+        </div>
+        <div class="card">
+            <h3>Bank Account</h3>
+            <input id="b-n" placeholder="Bank"><input id="b-a" placeholder="Account"><input id="b-h" placeholder="Name">
+            <button onclick="api('updateBank', {bankN:document.getElementById('b-n').value, bankAcc:document.getElementById('b-a').value, bankHolder:document.getElementById('b-h').value})">SAVE BANK</button>
+        </div>
+        <button onclick="logout()" style="background:#444;">LOGOUT</button>
+    </div>
+</div>
+
+<div id="admin-dash" class="container hidden">
+    <div class="card">
+        <h3>Admin Settings</h3>
+        <div id="admin-set-list"></div>
+        <button onclick="addSetRow()" style="background:#444;">+ Add Wallet</button>
+        <button onclick="saveAdminSets()">SAVE SETTINGS</button>
+    </div>
+    <div id="admin-req" class="card"></div>
+</div>
+
+<script>
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyNPprudqC4UdkwbcCQi1KUIG6qCyKqzIZ4o3BLRJE70oQOVDUj7VzkFi81O89FRTLL/exec";
+    let user = null, settings = {}, allAds = [], allMerchants = [];
+
+    // SESSION PERSISTENCE: Check if user data exists in browser memory
+    window.onload = () => {
+        const saved = localStorage.getItem('p2p_user');
+        if(saved) { user = JSON.parse(saved); api('login', {email: user.email, pass: user.pass}); }
+    };
+
+    function toggleAuth(showSignup) {
+        document.getElementById('login-box').classList.toggle('hidden', showSignup);
+        document.getElementById('signup-box').classList.toggle('hidden', !showSignup);
+    }
+
+    async function handleAuth(act) {
+        const email = act==='login'?document.getElementById('l-email').value : document.getElementById('s-email').value;
+        const pass = act==='login'?document.getElementById('l-pass').value : document.getElementById('s-pass').value;
+        const name = document.getElementById('s-name').value;
+        
+        const res = await api(act, {email, pass, name});
+        if(res && act === 'login') {
+            user.pass = pass; // Store for persistence
+            localStorage.setItem('p2p_user', JSON.stringify(user));
+        }
+    }
+
+    async function api(act, extra = {}) {
+        let p = { action: act, email: user?user.email:'', ...extra };
+        const res = await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify(p) });
+        const data = await res.json();
+
+        if(data.status === 'merchant') {
+            user = data.user; settings = data.settings; allAds = data.allAds; allMerchants = data.allMerchants;
+            document.getElementById('auth-ui').classList.add('hidden');
+            document.getElementById('merchant-dash').classList.remove('hidden');
+            document.getElementById('m-bal').innerText = user.bal;
+            
+            // TARGETED LOCK LOGIC
+            const isV = user.kyc === 'Verified';
+            document.getElementById('verify-notif').classList.toggle('hidden', !isV);
+            
+            // Apply lock to Publish Ad button
+            const pubBtn = document.getElementById('pub-btn');
+            if(!isV) { pubBtn.disabled = true; pubBtn.classList.add('locked-btn'); pubBtn.innerText = "🔒 KYC REQUIRED TO PUBLISH"; }
+            
+            renderMarket(isV);
+            return true;
+        } else if(data.status === 'admin') {
+            document.getElementById('auth-ui').classList.add('hidden');
+            document.getElementById('admin-dash').classList.remove('hidden');
+            renderAdmin(data);
+        } else if(data.status === 'error') { alert(data.msg); }
+        else { alert("Success!"); }
+    }
+
+    function renderMarket(isVerified) {
+        let h = "";
+        allAds.slice(1).forEach(ad => {
+            h += `<div class="card" style="display:flex; justify-content:space-between; align-items:center;">
+                <div><b>${ad[3]}</b><br><span style="color:var(--gold)">${ad[4]}</span></div>
+                <button ${!isVerified ? 'disabled class="locked-btn"' : ''} style="width:auto; padding:5px 15px;">
+                    ${isVerified ? 'BUY' : '🔒 KYC'}
+                </button>
+            </div>`;
+        });
+        document.getElementById('market-list').innerHTML = h || "No Ads.";
+    }
+
+    async function submitKYC() {
+        const file = document.getElementById('k-file').files[0];
+        if(!file) return alert("Select ID image");
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+            await api('submitKYC', {
+                blob: e.target.result.split(',')[1],
+                mime: file.type,
+                idType: document.getElementById('k-type').value,
+                idNum: document.getElementById('k-num').value
+            });
+            alert("KYC Submitted!");
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function tab(n) { [0,1,2].forEach(i => { document.getElementById('tab'+i).classList.toggle('hidden', i!==n); document.querySelectorAll('.tab-btn')[i].classList.toggle('active', i===n); }); }
+    function logout() { localStorage.removeItem('p2p_user'); location.reload(); }
+    
+    // Admin Setting UI helpers
+    function renderAdmin(d) {
+        let h = ""; for(let k in d.settings) h += `<div style="display:flex;"><input class="sk" value="${k}"><input class="sv" value="${d.settings[k]}"></div>`;
+        document.getElementById('admin-set-list').innerHTML = h;
+    }
+    function saveAdminSets() {
+        let s = {}; const ks = document.querySelectorAll('.sk'), vs = document.querySelectorAll('.sv');
+        ks.forEach((k,i) => s[k.value] = vs[i].value);
+        api('updateAdminSettings', {settings: s});
+    }
+</script>
+</body>
+</html>
